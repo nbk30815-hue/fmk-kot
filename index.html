@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>KING OF TIME打刻前通知</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap');
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .text-fm-green { color: #009944; }
+        .bg-fm-green { background-color: #009944; }
+        .border-fm-green { border-color: #009944; }
+        .text-fm-blue { color: #0075C2; }
+        .bg-fm-blue { background-color: #0075C2; }
+        .border-fm-blue { border-color: #0075C2; }
+
+        /* Notification banner slide-down animation */
+        @keyframes slideDown {
+            0% { transform: translate(-50%, -120%); opacity: 0; }
+            12% { transform: translate(-50%, 0); opacity: 1; }
+            88% { transform: translate(-50%, 0); opacity: 1; }
+            100% { transform: translate(-50%, -120%); opacity: 0; }
+        }
+        .reminder-notification {
+            animation: slideDown 6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* Modal pop-in animation */
+        @keyframes modalPop {
+            0% { transform: scale(0.92); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .modal-pop {
+            animation: modalPop 0.18s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col items-center pb-12">
+
+    <!-- Floating Reminder Notification Banner -->
+    <div id="reminderNotificationBanner" class="hidden fixed top-4 left-1/2 -translate-x-1/2 w-[92%] max-w-md z-50 bg-white border-l-8 border-fm-green rounded-2xl shadow-2xl p-4">
+        <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-full bg-fm-blue/10 flex items-center justify-center shrink-0">
+                <i data-lucide="bell-ring" class="w-5 h-5 text-fm-blue"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+                <div class="flex items-center justify-between gap-2">
+                    <p id="notifTitle" class="text-sm font-black text-gray-900 truncate">リマインダー</p>
+                    <span class="text-[10px] font-bold text-fm-green bg-green-50 px-2 py-0.5 rounded-full shrink-0">今すぐ</span>
+                </div>
+                <p id="notifBody" class="text-xs text-gray-600 mt-1 leading-relaxed"></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Mobile Container -->
+    <div class="w-full max-w-md min-h-screen sm:min-h-0 sm:my-6 bg-white sm:rounded-3xl sm:shadow-xl overflow-hidden flex flex-col">
+
+        <!-- FamilyMart Color Top Accent Bar -->
+        <div class="w-full">
+            <div class="h-2.5 bg-fm-blue w-full"></div>
+            <div class="h-1 bg-white w-full"></div>
+            <div class="h-2.5 bg-fm-green w-full"></div>
+        </div>
+
+        <!-- Header -->
+        <header class="px-5 pt-4 pb-3 border-b border-gray-100 flex items-center justify-between bg-white">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-fm-green text-white flex items-center justify-center shadow-sm shrink-0">
+                    <i data-lucide="clock" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="text-sm font-black text-gray-900 leading-tight truncate">KING OF TIME打刻前通知</h1>
+                    <p class="text-[11px] font-bold text-fm-blue">リマインダー設定</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                <span id="liveClock" class="text-[11px] font-mono font-bold bg-gray-100 text-gray-700 px-2 py-1 rounded-lg">--:--:--</span>
+                <button type="button" onclick="openExitModal()" class="text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 px-2.5 py-1.5 rounded-lg active:scale-95 transition-all flex items-center gap-1">
+                    <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+                    終了
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="p-5 space-y-5 flex-1">
+
+            <!-- Smartphone Notification Permission Banner -->
+            <div id="notifPermissionCard" class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <div class="flex items-start gap-2.5 min-w-0">
+                    <i data-lucide="smartphone" class="w-5 h-5 text-amber-600 shrink-0 mt-0.5"></i>
+                    <div class="min-w-0">
+                        <p id="notifPermStatusTitle" class="text-xs font-black text-amber-900">スマホ通知を有効にする</p>
+                        <p id="notifPermStatusDesc" class="text-[10px] font-bold text-amber-700 mt-0.5 leading-snug">ブラウザを閉じても次回起動時に記憶し、通知許可でスマホに通知できます。</p>
+                    </div>
+                </div>
+                <button type="button" id="notifPermBtn" onclick="requestNotificationPermission()" class="shrink-0 text-xs font-black bg-amber-500 text-white px-3 py-2 rounded-xl active:scale-95 transition-all shadow-sm">
+                    許可する
+                </button>
+            </div>
+
+            <!-- Date Picker Card -->
+            <section class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="text-xs font-bold text-gray-500 mb-1.5 block">出勤日</label>
+                    <button type="button" onclick="openDateModal('in')" class="w-full flex items-center justify-between bg-green-50/40 hover:bg-green-50 border-2 border-fm-green/30 rounded-2xl px-3 py-3 transition-all active:scale-[0.98]">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <i data-lucide="calendar" class="w-4 h-4 text-fm-green shrink-0"></i>
+                            <span id="displayDateIn" class="text-sm font-black text-gray-900 truncate">--月--日 (-)</span>
+                        </div>
+                    </button>
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-gray-500 mb-1.5 block">退勤日</label>
+                    <button type="button" onclick="openDateModal('out')" class="w-full flex items-center justify-between bg-blue-50/40 hover:bg-blue-50 border-2 border-fm-blue/30 rounded-2xl px-3 py-3 transition-all active:scale-[0.98]">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <i data-lucide="calendar" class="w-4 h-4 text-fm-blue shrink-0"></i>
+                            <span id="displayDateOut" class="text-sm font-black text-gray-900 truncate">--月--日 (-)</span>
+                        </div>
+                    </button>
+                </div>
+            </section>
+
+            <!-- Clock-In & Clock-Out Set Cards -->
+            <section class="grid grid-cols-2 gap-3">
+                <!-- Clock-In -->
+                <button type="button" onclick="openTimeModal('in')" class="flex flex-col items-start bg-green-50/60 hover:bg-green-50 border-2 border-fm-green/40 rounded-2xl p-4 transition-all active:scale-[0.97]">
+                    <span class="text-xs font-black text-fm-green bg-white border border-fm-green/30 px-2 py-0.5 rounded-full mb-2">出勤</span>
+                    <span id="displayTimeIn" class="text-2xl font-black text-gray-900 tracking-tight">09:00</span>
+                    <span class="text-[11px] font-bold text-gray-500 mt-1 flex items-center gap-1">
+                        <i data-lucide="edit-3" class="w-3 h-3"></i> 変更する
+                    </span>
+                </button>
+
+                <!-- Clock-Out -->
+                <button type="button" onclick="openTimeModal('out')" class="flex flex-col items-start bg-blue-50/60 hover:bg-blue-50 border-2 border-fm-blue/40 rounded-2xl p-4 transition-all active:scale-[0.97]">
+                    <span class="text-xs font-black text-fm-blue bg-white border border-fm-blue/30 px-2 py-0.5 rounded-full mb-2">退勤</span>
+                    <span id="displayTimeOut" class="text-2xl font-black text-gray-900 tracking-tight">18:00</span>
+                    <span class="text-[11px] font-bold text-gray-500 mt-1 flex items-center gap-1">
+                        <i data-lucide="edit-3" class="w-3 h-3"></i> 変更する
+                    </span>
+                </button>
+            </section>
+
+            <!-- Minutes Before Setting (Separated for Clock-In and Clock-Out) -->
+            <section class="bg-gray-50 border border-gray-200 rounded-2xl p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-gray-600">打刻の何分前に通知する？</span>
+                    <span class="text-[10px] font-bold text-fm-green bg-green-100/70 px-2 py-0.5 rounded-full">1分刻み・個別設定</span>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <!-- Clock-In Minutes Before (Green Theme) -->
+                    <div class="bg-green-50 border-2 border-fm-green rounded-2xl p-2.5 flex flex-col items-center gap-2 shadow-sm">
+                        <span class="w-full text-center text-xs font-black text-white bg-fm-green py-1 rounded-xl flex items-center justify-center gap-1">
+                            <i data-lucide="log-in" class="w-3.5 h-3.5"></i>
+                            出勤
+                        </span>
+                        <div class="flex items-center justify-between w-full gap-1">
+                            <button type="button" onclick="adjustMinutes('in', -1)" class="w-7 h-7 rounded-lg bg-white border border-fm-green/40 text-fm-green font-black text-base flex items-center justify-center active:scale-95 shadow-sm shrink-0">−</button>
+                            <div class="flex flex-col items-center justify-center min-w-0 flex-1 leading-tight">
+                                <input id="minutesInputIn" type="number" min="1" max="120" value="3" onchange="syncMinutesFromInput('in')" class="w-10 text-center text-lg font-black text-fm-green bg-transparent focus:outline-none leading-none">
+                                <span class="text-[10px] font-black text-green-800 whitespace-nowrap mt-0.5">分前</span>
+                            </div>
+                            <button type="button" onclick="adjustMinutes('in', 1)" class="w-7 h-7 rounded-lg bg-white border border-fm-green/40 text-fm-green font-black text-base flex items-center justify-center active:scale-95 shadow-sm shrink-0">＋</button>
+                        </div>
+                    </div>
+
+                    <!-- Clock-Out Minutes Before (Blue Theme) -->
+                    <div class="bg-blue-50 border-2 border-fm-blue rounded-2xl p-2.5 flex flex-col items-center gap-2 shadow-sm">
+                        <span class="w-full text-center text-xs font-black text-white bg-fm-blue py-1 rounded-xl flex items-center justify-center gap-1">
+                            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+                            退勤
+                        </span>
+                        <div class="flex items-center justify-between w-full gap-1">
+                            <button type="button" onclick="adjustMinutes('out', -1)" class="w-7 h-7 rounded-lg bg-white border border-fm-blue/40 text-fm-blue font-black text-base flex items-center justify-center active:scale-95 shadow-sm shrink-0">−</button>
+                            <div class="flex flex-col items-center justify-center min-w-0 flex-1 leading-tight">
+                                <input id="minutesInputOut" type="number" min="1" max="120" value="3" onchange="syncMinutesFromInput('out')" class="w-10 text-center text-lg font-black text-fm-blue bg-transparent focus:outline-none leading-none">
+                                <span class="text-[10px] font-black text-blue-800 whitespace-nowrap mt-0.5">分前</span>
+                            </div>
+                            <button type="button" onclick="adjustMinutes('out', 1)" class="w-7 h-7 rounded-lg bg-white border border-fm-blue/40 text-fm-blue font-black text-base flex items-center justify-center active:scale-95 shadow-sm shrink-0">＋</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Sound & Vibration Settings -->
+            <div class="grid grid-cols-2 gap-3">
+                <label class="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-2xl px-3.5 py-3 cursor-pointer">
+                    <span class="text-xs font-bold text-gray-700 flex items-center gap-1.5">
+                        <i data-lucide="volume-2" class="w-4 h-4 text-fm-green"></i>
+                        通知音
+                    </span>
+                    <input type="checkbox" id="soundEnabled" checked onchange="saveSettings()" class="w-4 h-4 accent-[#009944] rounded">
+                </label>
+                <label class="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-2xl px-3.5 py-3 cursor-pointer">
+                    <span class="text-xs font-bold text-gray-700 flex items-center gap-1.5">
+                        <i data-lucide="vibrate" class="w-4 h-4 text-fm-blue"></i>
+                        バイブ
+                    </span>
+                    <input type="checkbox" id="vibrateEnabled" checked onchange="saveSettings()" class="w-4 h-4 accent-[#0075C2] rounded">
+                </label>
+            </div>
+
+            <!-- Test Notification Row -->
+            <div class="flex items-center justify-between bg-blue-50/40 rounded-2xl px-4 py-3 border border-blue-100">
+                <span class="text-xs font-bold text-gray-600">通知バナー・音・バイブ・OS通知</span>
+                <button type="button" onclick="testNotification()" class="text-xs font-bold text-fm-blue bg-white border border-blue-200 px-3 py-1.5 rounded-xl hover:bg-blue-50 active:scale-95 transition-all flex items-center gap-1">
+                    <i data-lucide="bell" class="w-3.5 h-3.5"></i>
+                    テスト通知
+                </button>
+            </div>
+
+            <!-- Register Button -->
+            <button type="button" onclick="registerReminderSet()" class="w-full py-4 rounded-2xl bg-gradient-to-r from-[#009944] to-[#0075C2] text-white font-black text-base shadow-lg active:scale-[0.98] transition-all flex items-center justify-center gap-2">
+                <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+                出勤・退勤をセットで登録
+            </button>
+
+            <!-- Registered Reminders List -->
+            <section class="pt-2">
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-xs font-black text-gray-700 flex items-center gap-1.5">
+                        <i data-lucide="list-checks" class="w-4 h-4 text-fm-green"></i>
+                        登録済みリマインダー（自動保存）
+                    </h2>
+                    <span id="reminderCount" class="text-[11px] font-bold text-gray-500">0件</span>
+                </div>
+                <div id="reminderList" class="space-y-2.5">
+                    <!-- Dynamic items -->
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Date Picker Modal -->
+    <div id="dateModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="modal-pop w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 id="dateModalTitle" class="text-base font-black text-gray-900">日付を選択</h3>
+                <button type="button" onclick="closeDateModal()" class="p-1.5 rounded-full bg-gray-100 text-gray-600">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <button type="button" onclick="setQuickDate(0)" class="py-2.5 rounded-xl bg-green-50 text-fm-green font-bold text-sm border border-fm-green/30">今日</button>
+                <button type="button" onclick="setQuickDate(1)" class="py-2.5 rounded-xl bg-blue-50 text-fm-blue font-bold text-sm border border-fm-blue/30">明日</button>
+            </div>
+            <input id="modalDateInput" type="date" class="w-full text-lg font-bold p-3.5 border-2 border-gray-200 rounded-2xl focus:border-fm-blue focus:outline-none">
+            <button type="button" onclick="confirmDateModal()" class="w-full py-3.5 rounded-2xl bg-fm-blue text-white font-black text-sm">決定</button>
+        </div>
+    </div>
+
+    <!-- Time Picker Modal -->
+    <div id="timeModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="modal-pop w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 id="timeModalTitle" class="text-base font-black text-gray-900">時刻を選択</h3>
+                <button type="button" onclick="closeTimeModal()" class="p-1.5 rounded-full bg-gray-100 text-gray-600">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+                <button type="button" onclick="setQuickTimeOffset(5)" class="py-2 rounded-xl bg-gray-100 text-gray-700 font-bold text-xs">5分後</button>
+                <button type="button" onclick="setQuickTimeOffset(10)" class="py-2 rounded-xl bg-gray-100 text-gray-700 font-bold text-xs">10分後</button>
+                <button type="button" onclick="setQuickTimeOffset(15)" class="py-2 rounded-xl bg-gray-100 text-gray-700 font-bold text-xs">15分後</button>
+            </div>
+            <input id="modalTimeInput" type="time" class="w-full text-2xl font-black text-center p-3.5 border-2 border-gray-200 rounded-2xl focus:border-fm-green focus:outline-none">
+            <button type="button" onclick="confirmTimeModal()" class="w-full py-3.5 rounded-2xl bg-fm-green text-white font-black text-sm">決定</button>
+        </div>
+    </div>
+
+    <!-- Exit Confirmation Modal -->
+    <div id="exitModal" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+        <div class="modal-pop w-full max-w-xs bg-white rounded-3xl p-6 space-y-4 text-center shadow-2xl">
+            <div class="w-12 h-12 rounded-full bg-red-50 text-red-500 flex items-center justify-center mx-auto">
+                <i data-lucide="log-out" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <h3 class="text-base font-black text-gray-900">終了しますか？</h3>
+                <p class="text-xs text-gray-500 mt-1.5 leading-relaxed">
+                    登録したリマインダーはスマホに保存されています。
+                </p>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <button type="button" onclick="closeExitModal()" class="py-3 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-black text-sm active:scale-95 transition-all">
+                    もどる
+                </button>
+                <button type="button" onclick="confirmExitApp()" class="py-3 rounded-2xl bg-red-500 hover:bg-red-600 text-white font-black text-sm active:scale-95 transition-all shadow-sm">
+                    終了する
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Google Calendar Registration Confirmation Modal -->
+    <div id="gcalModal" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+        <div class="modal-pop w-full max-w-sm bg-white rounded-3xl p-6 space-y-4 text-center shadow-2xl">
+            <div class="w-12 h-12 rounded-full bg-blue-50 text-fm-blue flex items-center justify-center mx-auto">
+                <i data-lucide="calendar-plus" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <h3 class="text-base font-black text-gray-900">Googleカレンダーに登録しますか？</h3>
+                <p id="gcalModalDesc" class="text-xs text-gray-500 mt-1.5 leading-relaxed">
+                    アプリを閉じても確実にアラーム通知を鳴らすため、Googleカレンダー（またはスマホのカレンダー）への登録をおすすめします。
+                </p>
+            </div>
+            <div class="space-y-2.5 pt-1">
+                <button type="button" onclick="openGoogleCalendarBoth('in')" class="w-full py-3 rounded-2xl bg-fm-green hover:bg-green-700 text-white font-black text-sm active:scale-95 transition-all shadow-sm flex items-center justify-center gap-2">
+                    <i data-lucide="external-link" class="w-4 h-4"></i>
+                    出勤をGoogleカレンダーで登録
+                </button>
+                <button type="button" onclick="openGoogleCalendarBoth('out')" class="w-full py-3 rounded-2xl bg-fm-blue hover:bg-blue-700 text-white font-black text-sm active:scale-95 transition-all shadow-sm flex items-center justify-center gap-2">
+                    <i data-lucide="external-link" class="w-4 h-4"></i>
+                    退勤をGoogleカレンダーで登録
+                </button>
+                <button type="button" onclick="downloadIcsAlarm()" class="w-full py-3 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-black text-xs active:scale-95 transition-all flex items-center justify-center gap-1.5">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    出退勤まとめてアラーム保存 (.ics)
+                </button>
+                <button type="button" onclick="closeGcalModal()" class="w-full py-2.5 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold text-xs active:scale-95 transition-all">
+                    あとで（もどる）
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Exited Screen Overlay -->
+    <div id="exitedOverlay" class="hidden fixed inset-0 bg-gray-900 text-white z-[60] flex flex-col items-center justify-center p-6 text-center space-y-5">
+        <div class="w-16 h-16 rounded-2xl bg-fm-green flex items-center justify-center shadow-lg">
+            <i data-lucide="check-circle" class="w-9 h-9 text-white"></i>
+        </div>
+        <div class="space-y-2">
+            <h2 class="text-xl font-black">アプリを終了しました</h2>
+            <p class="text-xs text-gray-300 leading-relaxed max-w-xs">
+                設定とリマインダーは自動保存されています。<br>ブラウザのタブやウィンドウを閉じてください。
+            </p>
+        </div>
+        <button type="button" onclick="reopenApp()" class="mt-2 px-6 py-3 rounded-2xl bg-white text-gray-900 font-black text-sm active:scale-95 transition-all">
+            アプリに戻る
+        </button>
+    </div>
+
+    <script>
+        // Storage keys
+        const STORAGE_KEY_REMINDERS = 'kot_reminders_v1';
+        const STORAGE_KEY_SETTINGS = 'kot_settings_v1';
+
+        // Application state
+        let dateInStr = '';
+        let dateOutStr = '';
+        let activeDateTarget = 'in'; // 'in' or 'out'
+        let timeInStr = '09:00';
+        let timeOutStr = '18:00';
+        let activeTimeTarget = 'in'; // 'in' or 'out'
+        let minutesBeforeIn = 3;
+        let minutesBeforeOut = 3;
+        let reminders = [];
+        let lastRegisteredPair = null;
+        const weekDays = ['日', '月', '火', '水', '木', '金', '土'];
+        let audioCtx = null;
+
+        // Format Date object to YYYY-MM-DD
+        function formatDateInput(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        // Save reminders to localStorage
+        function saveReminders() {
+            try {
+                localStorage.setItem(STORAGE_KEY_REMINDERS, JSON.stringify(reminders));
+            } catch (e) {
+                console.warn('Failed to save reminders:', e);
+            }
+        }
+
+        // Load reminders from localStorage
+        function loadReminders() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY_REMINDERS);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) {
+                        reminders = parsed;
+                    }
+                }
+            } catch (e) {
+                console.warn('Failed to load reminders:', e);
+                reminders = [];
+            }
+        }
+
+        // Save user settings to localStorage
+        function saveSettings() {
+            try {
+                const settings = {
+                    dateInStr,
+                    dateOutStr,
+                    timeInStr,
+                    timeOutStr,
+                    minutesBeforeIn,
+                    minutesBeforeOut,
+                    soundEnabled: document.getElementById('soundEnabled').checked,
+                    vibrateEnabled: document.getElementById('vibrateEnabled').checked
+                };
+                localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+            } catch (e) {
+                console.warn('Failed to save settings:', e);
+            }
+        }
+
+        // Load user settings from localStorage
+        function loadSettings() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
+                if (!raw) return;
+                const s = JSON.parse(raw);
+                if (s.dateInStr) {
+                    dateInStr = s.dateInStr;
+                }
+                if (s.dateOutStr) {
+                    dateOutStr = s.dateOutStr;
+                }
+                updateDateDisplay();
+                if (s.timeInStr) {
+                    timeInStr = s.timeInStr;
+                    document.getElementById('displayTimeIn').textContent = timeInStr;
+                }
+                if (s.timeOutStr) {
+                    timeOutStr = s.timeOutStr;
+                    document.getElementById('displayTimeOut').textContent = timeOutStr;
+                }
+                // Load separated minutesBeforeIn / minutesBeforeOut (fallback to legacy minutesBefore)
+                if (typeof s.minutesBeforeIn === 'number') {
+                    minutesBeforeIn = s.minutesBeforeIn;
+                } else if (typeof s.minutesBefore === 'number') {
+                    minutesBeforeIn = s.minutesBefore;
+                }
+                if (typeof s.minutesBeforeOut === 'number') {
+                    minutesBeforeOut = s.minutesBeforeOut;
+                } else if (typeof s.minutesBefore === 'number') {
+                    minutesBeforeOut = s.minutesBefore;
+                }
+                document.getElementById('minutesInputIn').value = minutesBeforeIn;
+                document.getElementById('minutesInputOut').value = minutesBeforeOut;
+
+                if (typeof s.soundEnabled === 'boolean') {
+                    document.getElementById('soundEnabled').checked = s.soundEnabled;
+                }
+                if (typeof s.vibrateEnabled === 'boolean') {
+                    document.getElementById('vibrateEnabled').checked = s.vibrateEnabled;
+                }
+            } catch (e) {
+                console.warn('Failed to load settings:', e);
+            }
+        }
+
+        // Update Notification Permission UI
+        function updateNotifPermissionUI() {
+            const card = document.getElementById('notifPermissionCard');
+            const title = document.getElementById('notifPermStatusTitle');
+            const desc = document.getElementById('notifPermStatusDesc');
+            const btn = document.getElementById('notifPermBtn');
+
+            if (!('Notification' in window)) {
+                card.className = 'bg-gray-50 border border-gray-200 rounded-2xl p-3.5 flex items-center justify-between gap-3';
+                title.textContent = 'このブラウザはOS通知に非対応です';
+                title.className = 'text-xs font-black text-gray-700';
+                desc.textContent = 'リマインダーはスマホに保存され、アプリ内バナー・音・バイブで通知されます。';
+                desc.className = 'text-[10px] font-bold text-gray-500 mt-0.5 leading-snug';
+                btn.classList.add('hidden');
+                return;
+            }
+
+            if (Notification.permission === 'granted') {
+                card.className = 'bg-green-50 border border-fm-green/30 rounded-2xl p-3.5 flex items-center justify-between gap-3';
+                title.textContent = 'スマホ通知：有効（自動保存中）';
+                title.className = 'text-xs font-black text-fm-green';
+                desc.textContent = '通知時刻になるとスマホの通知バーにも表示されます。';
+                desc.className = 'text-[10px] font-bold text-green-700 mt-0.5 leading-snug';
+                btn.classList.add('hidden');
+            } else if (Notification.permission === 'denied') {
+                card.className = 'bg-red-50 border border-red-200 rounded-2xl p-3.5 flex items-center justify-between gap-3';
+                title.textContent = 'スマホ通知がブロックされています';
+                title.className = 'text-xs font-black text-red-700';
+                desc.textContent = 'ブラウザのサイト設定から通知を許可すると、スマホ通知が受け取れます。';
+                desc.className = 'text-[10px] font-bold text-red-600 mt-0.5 leading-snug';
+                btn.classList.add('hidden');
+            } else {
+                btn.classList.remove('hidden');
+            }
+        }
+
+        // Request browser/smartphone notification permission
+        function requestNotificationPermission() {
+            if (!('Notification' in window)) return;
+            Notification.requestPermission().then(() => {
+                updateNotifPermissionUI();
+            }).catch(err => {
+                console.warn('Notification permission request failed:', err);
+            });
+        }
+
+        // Update displayed date labels
+        function formatDisplayDate(dateStr) {
+            const [y, m, d] = dateStr.split('-').map(Number);
+            const dt = new Date(y, m - 1, d);
+            const dayLabel = weekDays[dt.getDay()];
+            return `${m}月${d}日 (${dayLabel})`;
+        }
+
+        function updateDateDisplay() {
+            if (dateInStr) {
+                document.getElementById('displayDateIn').textContent = formatDisplayDate(dateInStr);
+            }
+            if (dateOutStr) {
+                document.getElementById('displayDateOut').textContent = formatDisplayDate(dateOutStr);
+            }
+        }
+
+        // Initialize Web Audio Context on user gesture
+        function initAudio() {
+            try {
+                if (!audioCtx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContext) {
+                        audioCtx = new AudioContext();
+                    }
+                }
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+            } catch (e) {
+                console.warn('Audio init failed:', e);
+            }
+        }
+
+        // Play pleasant notification chime using Web Audio API
+        function playNotificationSound() {
+            const soundCheckbox = document.getElementById('soundEnabled');
+            if (!soundCheckbox || !soundCheckbox.checked) return;
+
+            try {
+                initAudio();
+                if (!audioCtx) return;
+
+                const now = audioCtx.currentTime;
+                const notes = [523.25, 659.25, 783.99];
+                notes.forEach((freq, idx) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+
+                    gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+                    gain.gain.exponentialRampToValueAtTime(0.25, now + idx * 0.14 + 0.03);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.45);
+
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+
+                    osc.start(now + idx * 0.14);
+                    osc.stop(now + idx * 0.14 + 0.5);
+                });
+            } catch (e) {
+                console.warn('Sound playback failed:', e);
+            }
+        }
+
+        // Trigger vibration on supported devices
+        function triggerVibration() {
+            const vibrateCheckbox = document.getElementById('vibrateEnabled');
+            if (!vibrateCheckbox || !vibrateCheckbox.checked) return;
+
+            try {
+                if (navigator.vibrate) {
+                    navigator.vibrate([200, 100, 200, 100, 400]);
+                }
+            } catch (e) {
+                console.warn('Vibration failed:', e);
+            }
+        }
+
+        // Send OS/Smartphone notification if permitted
+        function sendSystemNotification(title, body) {
+            try {
+                if ('Notification' in window && Notification.permission === 'granted') {
+                    new Notification(title, {
+                        body: body,
+                        tag: 'kot-reminder-' + Date.now(),
+                        renotify: true
+                    });
+                }
+            } catch (e) {
+                console.warn('System notification failed:', e);
+            }
+        }
+
+        // Date Modal handlers
+        function openDateModal(target) {
+            activeDateTarget = target;
+            document.getElementById('dateModalTitle').textContent = target === 'in' ? '出勤日を選択' : '退勤日を選択';
+            document.getElementById('modalDateInput').value = target === 'in' ? dateInStr : dateOutStr;
+            document.getElementById('dateModal').classList.remove('hidden');
+        }
+        function closeDateModal() {
+            document.getElementById('dateModal').classList.add('hidden');
+        }
+        function setQuickDate(offsetDays) {
+            const dt = new Date();
+            dt.setDate(dt.getDate() + offsetDays);
+            document.getElementById('modalDateInput').value = formatDateInput(dt);
+        }
+        function confirmDateModal() {
+            const val = document.getElementById('modalDateInput').value;
+            if (val) {
+                if (activeDateTarget === 'in') {
+                    dateInStr = val;
+                } else {
+                    dateOutStr = val;
+                }
+                updateDateDisplay();
+                saveSettings();
+            }
+            closeDateModal();
+        }
+
+        // Time Modal handlers
+        function openTimeModal(target) {
+            activeTimeTarget = target;
+            document.getElementById('timeModalTitle').textContent = target === 'in' ? '出勤時刻を選択' : '退勤時刻を選択';
+            document.getElementById('modalTimeInput').value = target === 'in' ? timeInStr : timeOutStr;
+            document.getElementById('timeModal').classList.remove('hidden');
+        }
+        function closeTimeModal() {
+            document.getElementById('timeModal').classList.add('hidden');
+        }
+        function setQuickTimeOffset(offsetMinutes) {
+            const dt = new Date();
+            dt.setMinutes(dt.getMinutes() + offsetMinutes);
+            const hh = String(dt.getHours()).padStart(2, '0');
+            const mm = String(dt.getMinutes()).padStart(2, '0');
+            document.getElementById('modalTimeInput').value = `${hh}:${mm}`;
+        }
+        function confirmTimeModal() {
+            const val = document.getElementById('modalTimeInput').value;
+            if (val) {
+                if (activeTimeTarget === 'in') {
+                    timeInStr = val;
+                    document.getElementById('displayTimeIn').textContent = val;
+                } else {
+                    timeOutStr = val;
+                    document.getElementById('displayTimeOut').textContent = val;
+                }
+                saveSettings();
+            }
+            closeTimeModal();
+        }
+
+        // Exit Modal handlers
+        function openExitModal() {
+            document.getElementById('exitModal').classList.remove('hidden');
+        }
+        function closeExitModal() {
+            document.getElementById('exitModal').classList.add('hidden');
+        }
+        function confirmExitApp() {
+            saveReminders();
+            saveSettings();
+            closeExitModal();
+            try {
+                window.close();
+            } catch (e) {
+                console.warn('window.close blocked:', e);
+            }
+            document.getElementById('exitedOverlay').classList.remove('hidden');
+        }
+        function reopenApp() {
+            document.getElementById('exitedOverlay').classList.add('hidden');
+        }
+
+        // Adjust minutes before notification (target: 'in' or 'out')
+        function adjustMinutes(target, delta) {
+            if (target === 'in') {
+                minutesBeforeIn = Math.max(1, Math.min(120, minutesBeforeIn + delta));
+                document.getElementById('minutesInputIn').value = minutesBeforeIn;
+            } else {
+                minutesBeforeOut = Math.max(1, Math.min(120, minutesBeforeOut + delta));
+                document.getElementById('minutesInputOut').value = minutesBeforeOut;
+            }
+            saveSettings();
+        }
+        function syncMinutesFromInput(target) {
+            const inputId = target === 'in' ? 'minutesInputIn' : 'minutesInputOut';
+            let val = parseInt(document.getElementById(inputId).value, 10);
+            if (isNaN(val) || val < 1) val = 1;
+            if (val > 120) val = 120;
+            if (target === 'in') {
+                minutesBeforeIn = val;
+            } else {
+                minutesBeforeOut = val;
+            }
+            document.getElementById(inputId).value = val;
+            saveSettings();
+        }
+
+        // Register both Clock-In and Clock-Out reminders as a set
+        function registerReminderSet() {
+            initAudio();
+
+            const createEntry = (type, dStr, timeStr, minsBefore) => {
+                const [y, m, d] = dStr.split('-').map(Number);
+                const [hh, mm] = timeStr.split(':').map(Number);
+                const targetTime = new Date(y, m - 1, d, hh, mm, 0);
+                const notifyTime = new Date(targetTime.getTime() - minsBefore * 60000);
+                return {
+                    id: Date.now() + Math.random(),
+                    type: type,
+                    label: type === 'in' ? '出勤' : '退勤',
+                    dateStr: `${m}/${d}`,
+                    timeStr: timeStr,
+                    minutesBefore: minsBefore,
+                    notifyTimestamp: notifyTime.getTime(),
+                    triggered: false
+                };
+            };
+
+            const [, inM, inD] = dateInStr.split('-').map(Number);
+            const [, outM, outD] = dateOutStr.split('-').map(Number);
+
+            reminders.unshift(createEntry('out', dateOutStr, timeOutStr, minutesBeforeOut));
+            reminders.unshift(createEntry('in', dateInStr, timeInStr, minutesBeforeIn));
+            lastRegisteredPair = {
+                dateInStr: dateInStr,
+                dateOutStr: dateOutStr,
+                timeInStr: timeInStr,
+                timeOutStr: timeOutStr,
+                minutesBeforeIn: minutesBeforeIn,
+                minutesBeforeOut: minutesBeforeOut
+            };
+            saveReminders();
+            renderReminders();
+            triggerReminderNotification(
+                'リマインダー登録完了',
+                `出勤(${inM}/${inD} ${timeInStr}・${minutesBeforeIn}分前) / 退勤(${outM}/${outD} ${timeOutStr}・${minutesBeforeOut}分前)を保存しました。`
+            );
+            openGcalModal();
+        }
+
+        // Google Calendar Modal handlers
+        function openGcalModal() {
+            if (!lastRegisteredPair) return;
+            const [, inM, inD] = lastRegisteredPair.dateInStr.split('-').map(Number);
+            const [, outM, outD] = lastRegisteredPair.dateOutStr.split('-').map(Number);
+            document.getElementById('gcalModalDesc').textContent =
+                `出勤(${inM}月${inD}日 ${lastRegisteredPair.timeInStr}・${lastRegisteredPair.minutesBeforeIn}分前)・退勤(${outM}月${outD}日 ${lastRegisteredPair.timeOutStr}・${lastRegisteredPair.minutesBeforeOut}分前)をGoogleカレンダーに登録しますか？`;
+            document.getElementById('gcalModal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+        function closeGcalModal() {
+            document.getElementById('gcalModal').classList.add('hidden');
+        }
+
+        // Format Date to Google Calendar / ICS local string (YYYYMMDDTHHMMSS)
+        function formatGCalDate(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            const hh = String(date.getHours()).padStart(2, '0');
+            const mm = String(date.getMinutes()).padStart(2, '0');
+            return `${y}${m}${d}T${hh}${mm}00`;
+        }
+
+        // Open Google Calendar event creation screen pre-filled with shift data
+        function openGoogleCalendarBoth(type) {
+            if (!lastRegisteredPair) return;
+            const dStr = type === 'in' ? lastRegisteredPair.dateInStr : lastRegisteredPair.dateOutStr;
+            const [y, m, d] = dStr.split('-').map(Number);
+            const tStr = type === 'in' ? lastRegisteredPair.timeInStr : lastRegisteredPair.timeOutStr;
+            const minsBefore = type === 'in' ? lastRegisteredPair.minutesBeforeIn : lastRegisteredPair.minutesBeforeOut;
+            const [hh, mm] = tStr.split(':').map(Number);
+            const startDt = new Date(y, m - 1, d, hh, mm, 0);
+            const endDt = new Date(startDt.getTime() + 15 * 60000);
+
+            const label = type === 'in' ? '出勤' : '退勤';
+            const title = encodeURIComponent(`【KING OF TIME】${label}打刻 (${tStr})`);
+            const details = encodeURIComponent(`打刻時刻の${minsBefore}分前に通知設定がおすすめです。`);
+            const dates = `${formatGCalDate(startDt)}/${formatGCalDate(endDt)}`;
+            const url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${dates}&details=${details}&ctz=Asia/Tokyo`;
+
+            window.open(url, '_blank', 'noopener,noreferrer');
+        }
+
+        // Download .ics file containing both Clock-In and Clock-Out events with VALARM
+        function downloadIcsAlarm() {
+            if (!lastRegisteredPair) return;
+            const makeEvent = (type, dStr, tStr, minsBefore) => {
+                const [y, m, d] = dStr.split('-').map(Number);
+                const [hh, mm] = tStr.split(':').map(Number);
+                const startDt = new Date(y, m - 1, d, hh, mm, 0);
+                const endDt = new Date(startDt.getTime() + 15 * 60000);
+                const label = type === 'in' ? '出勤' : '退勤';
+                const uid = `kot-${type}-${Date.now()}@local`;
+                return [
+                    'BEGIN:VEVENT',
+                    `UID:${uid}`,
+                    `DTSTAMP:${formatGCalDate(new Date())}`,
+                    `DTSTART;TZID=Asia/Tokyo:${formatGCalDate(startDt)}`,
+                    `DTEND;TZID=Asia/Tokyo:${formatGCalDate(endDt)}`,
+                    `SUMMARY:【KING OF TIME】${label}打刻`,
+                    `DESCRIPTION:${minsBefore}分前アラーム`,
+                    'BEGIN:VALARM',
+                    `TRIGGER:-PT${minsBefore}M`,
+                    'ACTION:DISPLAY',
+                    `DESCRIPTION:KING OF TIME ${label}打刻の${minsBefore}分前です`,
+                    'END:VALARM',
+                    'END:VEVENT'
+                ].join('\r\n');
+            };
+
+            const icsContent = [
+                'BEGIN:VCALENDAR',
+                'VERSION:2.0',
+                'PRODID:-//KING OF TIME Reminder//JP',
+                'CALSCALE:GREGORIAN',
+                makeEvent('in', lastRegisteredPair.dateInStr, lastRegisteredPair.timeInStr, lastRegisteredPair.minutesBeforeIn),
+                makeEvent('out', lastRegisteredPair.dateOutStr, lastRegisteredPair.timeOutStr, lastRegisteredPair.minutesBeforeOut),
+                'END:VCALENDAR'
+            ].join('\r\n');
+
+            const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `KOT_shift_${lastRegisteredPair.dateInStr}.ics`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // Delete a reminder item
+        function deleteReminder(id) {
+            reminders = reminders.filter(r => r.id !== id);
+            saveReminders();
+            renderReminders();
+        }
+
+        // Render reminder list
+        function renderReminders() {
+            const list = document.getElementById('reminderList');
+            document.getElementById('reminderCount').textContent = `${reminders.length}件`;
+
+            if (reminders.length === 0) {
+                list.innerHTML = `<div class="text-center py-6 bg-gray-50 rounded-2xl border border-dashed border-gray-200 text-xs text-gray-400 font-bold">まだ登録されていません</div>`;
+                return;
+            }
+
+            list.innerHTML = reminders.map(r => {
+                const isIn = r.type === 'in';
+                const badgeClass = isIn ? 'bg-fm-green text-white' : 'bg-fm-blue text-white';
+                const borderClass = isIn ? 'border-fm-green/30' : 'border-fm-blue/30';
+                const nDt = new Date(r.notifyTimestamp);
+                const nTime = `${String(nDt.getHours()).padStart(2, '0')}:${String(nDt.getMinutes()).padStart(2, '0')}`;
+                const statusBadge = r.triggered
+                    ? `<span class="text-[10px] font-bold text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">通知済</span>`
+                    : `<span class="text-[10px] font-bold text-fm-green bg-green-50 px-2 py-0.5 rounded-full">待機中</span>`;
+
+                return `
+                    <div class="flex items-center justify-between bg-white border ${borderClass} rounded-2xl p-3.5 shadow-sm">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <span class="text-xs font-black px-2.5 py-1 rounded-xl ${badgeClass} shrink-0">${r.label}</span>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2">
+                                    <span class="text-sm font-black text-gray-900">${r.dateStr} ${r.timeStr}</span>
+                                    ${statusBadge}
+                                </div>
+                                <p class="text-[11px] font-bold text-gray-500">通知時刻: ${nTime}（${r.minutesBefore}分前）</p>
+                            </div>
+                        </div>
+                        <button type="button" onclick="deleteReminder(${r.id})" class="p-2 text-gray-400 hover:text-red-500 active:scale-90 transition-all">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        // Simulate Reminder notification banner + OS notification
+        function testNotification() {
+            initAudio();
+            triggerReminderNotification('【出勤】打刻前通知（テスト）', `あと${minutesBeforeIn}分でKING OF TIMEの出勤打刻時刻です！`);
+        }
+
+        function triggerReminderNotification(title, body) {
+            const banner = document.getElementById('reminderNotificationBanner');
+            document.getElementById('notifTitle').textContent = title;
+            document.getElementById('notifBody').textContent = body;
+
+            banner.classList.remove('hidden', 'reminder-notification');
+            void banner.offsetWidth; // trigger reflow
+            banner.classList.add('reminder-notification');
+
+            playNotificationSound();
+            triggerVibration();
+            sendSystemNotification(title, body);
+
+            setTimeout(() => {
+                banner.classList.add('hidden');
+            }, 6000);
+        }
+
+        // Live clock & reminder scheduler check every second
+        function tick() {
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            const ss = String(now.getSeconds()).padStart(2, '0');
+            document.getElementById('liveClock').textContent = `${hh}:${mm}:${ss}`;
+
+            const nowMs = now.getTime();
+            let updated = false;
+            reminders.forEach(r => {
+                if (!r.triggered && nowMs >= r.notifyTimestamp) {
+                    r.triggered = true;
+                    updated = true;
+                    triggerReminderNotification(
+                        `【${r.label}】打刻前通知`,
+                        `あと${r.minutesBefore}分でKING OF TIMEの${r.label}打刻時刻（${r.timeStr}）です！`
+                    );
+                }
+            });
+            if (updated) {
+                saveReminders();
+                renderReminders();
+            }
+        }
+
+        // Initial setup on load
+        window.onload = function () {
+            const todayStr = formatDateInput(new Date());
+            dateInStr = todayStr;
+            dateOutStr = todayStr;
+            loadSettings();
+            updateDateDisplay();
+            loadReminders();
+            renderReminders();
+            updateNotifPermissionUI();
+            lucide.createIcons();
+            tick();
+            setInterval(tick, 1000);
+        };
+    </script>
+</body>
+</html>
