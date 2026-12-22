@@ -112,7 +112,7 @@
                     </div>
                 </div>
                 <span id="lineEnvBadge" class="shrink-0 text-[10px] font-black bg-white border border-green-300 text-line-green px-2 py-1 rounded-lg">
-                    準備完了
+                    準備中
                 </span>
             </div>
 
@@ -360,7 +360,6 @@
     <script>
         // ============================================================
         // LINEミニアプリ (LIFF) 設定
-        // ※ LINE Developersコンソールで取得したLIFF IDに置き換えてください
         // ============================================================
         const LIFF_ID = '2013327223-wmEWhqfa';
         let isLiffReady = false;
@@ -392,12 +391,14 @@
             const badgeEl = document.getElementById('lineEnvBadge');
 
             if (typeof liff === 'undefined') {
+                statusText.innerHTML = '<span class="inline-block w-2 h-2 rounded-full bg-gray-400"></span> Webモード';
+                statusText.className = 'text-[11px] font-bold text-gray-500 flex items-center gap-1';
                 badgeEl.textContent = 'Webモード';
                 return;
             }
 
-            // 未設定時の案内
-            if (!LIFF_ID || LIFF_ID === '2013327223-wmEWhqfa') {
+            // 未設定時の判定（修正済み: プレースホルダー文字列と比較）
+            if (!LIFF_ID || LIFF_ID === 'YOUR_LIFF_ID_HERE') {
                 statusText.innerHTML = '<span class="inline-block w-2 h-2 rounded-full bg-amber-500"></span> LINEミニアプリ (LIFF ID未設定)';
                 statusText.className = 'text-[11px] font-bold text-amber-600 flex items-center gap-1';
                 titleEl.textContent = 'LINEでお知らせ（プレビュー）';
@@ -413,6 +414,7 @@
 
                 if (isInLineClient) {
                     statusText.innerHTML = '<span class="inline-block w-2 h-2 rounded-full bg-line-green"></span> LINEミニアプリ 起動中';
+                    statusText.className = 'text-[11px] font-bold text-line-green flex items-center gap-1';
                     badgeEl.textContent = 'LINE連携済';
                 } else {
                     statusText.innerHTML = '<span class="inline-block w-2 h-2 rounded-full bg-fm-blue"></span> 外部ブラウザで起動中';
@@ -427,13 +429,21 @@
                         descEl.textContent = 'LINEトークへの打刻前お知らせ送信が利用できます。';
                     } catch (e) {
                         console.warn('Failed to get LINE profile:', e);
+                        titleEl.textContent = 'LINEでお知らせ連携済';
+                        descEl.textContent = '登録したリマインダーをLINEに送信できます。';
                     }
+                } else {
+                    titleEl.textContent = 'LINEでお知らせ連携';
+                    descEl.textContent = '送信ボタンを押すとLINEでリマインダーを共有できます。';
                 }
             } catch (err) {
                 console.warn('LIFF init failed:', err);
                 statusText.innerHTML = '<span class="inline-block w-2 h-2 rounded-full bg-red-500"></span> LIFF初期化エラー';
                 statusText.className = 'text-[11px] font-bold text-red-500 flex items-center gap-1';
+                titleEl.textContent = 'LIFFの初期化に失敗しました';
+                descEl.textContent = `LINE DevelopersのEndpoint URL設定を確認してください (${err.message || err.code || 'Error'})`;
                 badgeEl.textContent = 'エラー';
+                badgeEl.className = 'shrink-0 text-[10px] font-black bg-red-50 border border-red-300 text-red-600 px-2 py-1 rounded-lg';
             }
         }
 
@@ -798,23 +808,39 @@
             return `【KING OF TIME 打刻前通知】\n${inLine}\n${outLine}\n打刻を忘れないようご注意ください！`;
         }
 
-        // Send message via LINE (LIFF sendMessages or LINE URL scheme fallback)
+        // Send message via LINE (LIFF sendMessages or shareTargetPicker / URL scheme fallback)
         async function sendLineText(text) {
-            // LINEアプリ内でLIFFが初期化されている場合はトークに直接送信
+            // LINEアプリ内でLIFFが初期化されている場合
             if (isLiffReady && isInLineClient) {
                 try {
+                    // トークルームから起動されている場合は直接送信
                     await liff.sendMessages([{ type: 'text', text: text }]);
                     triggerReminderNotification('LINE送信完了', 'トークにお知らせメッセージを送信しました。');
                     closeLineModal();
                     return;
                 } catch (err) {
-                    console.warn('liff.sendMessages failed, falling back to URL:', err);
+                    console.warn('liff.sendMessages failed, trying shareTargetPicker or URL:', err);
                 }
             }
 
-            // 外部ブラウザや未設定時はLINEのメッセージ共有画面を開く
+            // shareTargetPickerが利用可能な場合（LINEミニアプリからの送信に推奨）
+            if (isLiffReady && liff.isApiAvailable && liff.isApiAvailable('shareTargetPicker')) {
+                try {
+                    await liff.shareTargetPicker([{ type: 'text', text: text }]);
+                    closeLineModal();
+                    return;
+                } catch (err) {
+                    console.warn('shareTargetPicker failed, falling back to URL:', err);
+                }
+            }
+
+            // 外部ブラウザや上記API非対応時はLINEのメッセージ共有画面を開く
             const lineUrl = `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
-            window.open(lineUrl, '_blank', 'noopener,noreferrer');
+            if (isLiffReady && isInLineClient) {
+                liff.openWindow({ url: lineUrl, external: false });
+            } else {
+                window.open(lineUrl, '_blank', 'noopener,noreferrer');
+            }
             closeLineModal();
         }
 
