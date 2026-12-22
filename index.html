@@ -380,8 +380,27 @@
         let minutesBeforeOut = 3;
         let reminders = [];
         let lastRegisteredPair = null;
+        let idCounter = 0; // 安全な一意ID生成用カウンタ
+        let notifTimerId = null; // 通知バナー非表示タイマー管理用
         const weekDays = ['日', '月', '火', '水', '木', '金', '土'];
         let audioCtx = null;
+
+        // 安全にLucideアイコンを描画するヘルパー（CDN読み込み失敗時のクラッシュ防止）
+        function safeCreateIcons() {
+            if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
+                lucide.createIcons();
+            }
+        }
+
+        // 日付文字列の簡易バリデーション (YYYY-MM-DD)
+        function isValidDateStr(str) {
+            return typeof str === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(str);
+        }
+
+        // 時刻文字列の簡易バリデーション (HH:MM)
+        function isValidTimeStr(str) {
+            return typeof str === 'string' && /^\d{2}:\d{2}$/.test(str);
+        }
 
         // Initialize LIFF SDK for LINE Mini App
         async function initLiff() {
@@ -397,7 +416,6 @@
                 return;
             }
 
-            // 未設定時の判定（修正済み: プレースホルダー文字列と比較）
             if (!LIFF_ID || LIFF_ID === 'YOUR_LIFF_ID_HERE') {
                 statusText.innerHTML = '<span class="inline-block w-2 h-2 rounded-full bg-amber-500"></span> LINEミニアプリ (LIFF ID未設定)';
                 statusText.className = 'text-[11px] font-bold text-amber-600 flex items-center gap-1';
@@ -505,14 +523,14 @@
                 const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
                 if (!raw) return;
                 const s = JSON.parse(raw);
-                if (s.dateInStr) dateInStr = s.dateInStr;
-                if (s.dateOutStr) dateOutStr = s.dateOutStr;
+                if (isValidDateStr(s.dateInStr)) dateInStr = s.dateInStr;
+                if (isValidDateStr(s.dateOutStr)) dateOutStr = s.dateOutStr;
                 updateDateDisplay();
-                if (s.timeInStr) {
+                if (isValidTimeStr(s.timeInStr)) {
                     timeInStr = s.timeInStr;
                     document.getElementById('displayTimeIn').textContent = timeInStr;
                 }
-                if (s.timeOutStr) {
+                if (isValidTimeStr(s.timeOutStr)) {
                     timeOutStr = s.timeOutStr;
                     document.getElementById('displayTimeOut').textContent = timeOutStr;
                 }
@@ -542,6 +560,7 @@
 
         // Update displayed date labels
         function formatDisplayDate(dateStr) {
+            if (!isValidDateStr(dateStr)) return '--月--日 (-)';
             const [y, m, d] = dateStr.split('-').map(Number);
             const dt = new Date(y, m - 1, d);
             const dayLabel = weekDays[dt.getDay()];
@@ -637,7 +656,7 @@
         }
         function confirmDateModal() {
             const val = document.getElementById('modalDateInput').value;
-            if (val) {
+            if (isValidDateStr(val)) {
                 if (activeDateTarget === 'in') {
                     dateInStr = val;
                 } else {
@@ -668,7 +687,7 @@
         }
         function confirmTimeModal() {
             const val = document.getElementById('modalTimeInput').value;
-            if (val) {
+            if (isValidTimeStr(val)) {
                 if (activeTimeTarget === 'in') {
                     timeInStr = val;
                     document.getElementById('displayTimeIn').textContent = val;
@@ -742,8 +761,9 @@
                 const [hh, mm] = timeStr.split(':').map(Number);
                 const targetTime = new Date(y, m - 1, d, hh, mm, 0);
                 const notifyTime = new Date(targetTime.getTime() - minsBefore * 60000);
+                idCounter += 1;
                 return {
-                    id: Date.now() + Math.random(),
+                    id: `${Date.now()}_${idCounter}`,
                     type: type,
                     label: type === 'in' ? '出勤' : '退勤',
                     dateStr: `${m}/${d}`,
@@ -784,7 +804,7 @@
             document.getElementById('lineModalDesc').textContent =
                 `出勤(${inM}月${inD}日 ${lastRegisteredPair.timeInStr}・${lastRegisteredPair.minutesBeforeIn}分前)・退勤(${outM}月${outD}日 ${lastRegisteredPair.timeOutStr}・${lastRegisteredPair.minutesBeforeOut}分前)をLINEでお知らせしますか？`;
             document.getElementById('lineModal').classList.remove('hidden');
-            lucide.createIcons();
+            safeCreateIcons();
         }
         function closeLineModal() {
             document.getElementById('lineModal').classList.add('hidden');
@@ -813,7 +833,6 @@
             // LINEアプリ内でLIFFが初期化されている場合
             if (isLiffReady && isInLineClient) {
                 try {
-                    // トークルームから起動されている場合は直接送信
                     await liff.sendMessages([{ type: 'text', text: text }]);
                     triggerReminderNotification('LINE送信完了', 'トークにお知らせメッセージを送信しました。');
                     closeLineModal();
@@ -823,8 +842,8 @@
                 }
             }
 
-            // shareTargetPickerが利用可能な場合（LINEミニアプリからの送信に推奨）
-            if (isLiffReady && liff.isApiAvailable && liff.isApiAvailable('shareTargetPicker')) {
+            // shareTargetPickerはログイン済みかつAPI対応時のみ安全に実行
+            if (isLiffReady && liff.isLoggedIn() && liff.isApiAvailable && liff.isApiAvailable('shareTargetPicker')) {
                 try {
                     await liff.shareTargetPicker([{ type: 'text', text: text }]);
                     closeLineModal();
@@ -852,7 +871,7 @@
 
         // Send a specific reminder item to LINE
         function sendSingleReminderToLine(id) {
-            const r = reminders.find(item => item.id === id);
+            const r = reminders.find(item => String(item.id) === String(id));
             if (!r) return;
             const icon = r.type === 'in' ? '🟢' : '🔵';
             const msg = `【KING OF TIME 打刻前通知】\n${icon} ${r.label}: ${r.dateStr} ${r.timeStr}（${r.minutesBefore}分前に通知）\n打刻を忘れないようご注意ください！`;
@@ -861,7 +880,7 @@
 
         // Delete a reminder item
         function deleteReminder(id) {
-            reminders = reminders.filter(r => r.id !== id);
+            reminders = reminders.filter(r => String(r.id) !== String(id));
             saveReminders();
             renderReminders();
         }
@@ -885,6 +904,7 @@
                 const statusBadge = r.triggered
                     ? `<span class="text-[10px] font-bold text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">通知済</span>`
                     : `<span class="text-[10px] font-bold text-fm-green bg-green-50 px-2 py-0.5 rounded-full">待機中</span>`;
+                const safeId = String(r.id).replace(/'/g, '');
 
                 return `
                     <div class="flex items-center justify-between bg-white border ${borderClass} rounded-2xl p-3.5 shadow-sm gap-2">
@@ -899,10 +919,10 @@
                             </div>
                         </div>
                         <div class="flex items-center shrink-0">
-                            <button type="button" onclick="sendSingleReminderToLine(${r.id})" title="LINEでお知らせ" class="p-2 text-line-green hover:bg-green-50 rounded-lg active:scale-90 transition-all">
+                            <button type="button" onclick="sendSingleReminderToLine('${safeId}')" title="LINEでお知らせ" class="p-2 text-line-green hover:bg-green-50 rounded-lg active:scale-90 transition-all">
                                 <i data-lucide="send" class="w-4 h-4"></i>
                             </button>
-                            <button type="button" onclick="deleteReminder(${r.id})" title="削除" class="p-2 text-gray-400 hover:text-red-500 rounded-lg active:scale-90 transition-all">
+                            <button type="button" onclick="deleteReminder('${safeId}')" title="削除" class="p-2 text-gray-400 hover:text-red-500 rounded-lg active:scale-90 transition-all">
                                 <i data-lucide="trash-2" class="w-4 h-4"></i>
                             </button>
                         </div>
@@ -910,7 +930,7 @@
                 `;
             }).join('');
 
-            lucide.createIcons();
+            safeCreateIcons();
         }
 
         // Simulate Reminder notification banner
@@ -924,6 +944,11 @@
             document.getElementById('notifTitle').textContent = title;
             document.getElementById('notifBody').textContent = body;
 
+            if (notifTimerId) {
+                clearTimeout(notifTimerId);
+                notifTimerId = null;
+            }
+
             banner.classList.remove('hidden', 'reminder-notification');
             void banner.offsetWidth; // trigger reflow
             banner.classList.add('reminder-notification');
@@ -931,8 +956,9 @@
             playNotificationSound();
             triggerVibration();
 
-            setTimeout(() => {
+            notifTimerId = setTimeout(() => {
                 banner.classList.add('hidden');
+                notifTimerId = null;
             }, 6000);
         }
 
@@ -971,7 +997,7 @@
             updateDateDisplay();
             loadReminders();
             renderReminders();
-            lucide.createIcons();
+            safeCreateIcons();
             initLiff();
             tick();
             setInterval(tick, 1000);
