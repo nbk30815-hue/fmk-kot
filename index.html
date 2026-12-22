@@ -108,7 +108,7 @@
                     </div>
                     <div class="min-w-0">
                         <p id="lineStatusTitle" class="text-xs font-black text-green-900">LINEでお知らせ連携</p>
-                        <p id="lineStatusDesc" class="text-[10px] font-bold text-green-700 mt-0.5 leading-snug">登録した出退勤リマインダーをLINEに送信・お知らせできます。</p>
+                        <p id="lineStatusDesc" class="text-[10px] font-bold text-green-700 mt-0.5 leading-snug">登録した出退勤リマインダーをKeepメモへ自動配信・送信できます。</p>
                     </div>
                 </div>
                 <span id="lineEnvBadge" class="shrink-0 text-[10px] font-black bg-white border border-green-300 text-line-green px-2 py-1 rounded-lg">
@@ -200,6 +200,24 @@
                 </div>
             </section>
 
+            <!-- Auto Keep Memo Delivery (Background Webhook) Settings -->
+            <section class="bg-green-50/70 border border-green-200 rounded-2xl p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <label class="text-xs font-black text-green-900 flex items-center gap-1.5 cursor-pointer">
+                        <i data-lucide="bookmark" class="w-4 h-4 text-line-green"></i>
+                        Keepメモ自動配信（アプリ終了中も対応）
+                    </label>
+                    <input type="checkbox" id="autoKeepEnabled" checked onchange="saveSettings()" class="w-4 h-4 accent-[#06C755] rounded">
+                </div>
+                <p class="text-[10px] font-bold text-green-800 leading-relaxed">
+                    時間が来たら自動でKeepメモへ配信します。アプリを閉じた状態での自動配信には、配信予約用Webhook URL（GAS等）の設定が必要です。
+                </p>
+                <div class="flex items-center gap-2">
+                    <input id="webhookUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" onchange="saveSettings()" class="flex-1 text-[11px] font-medium bg-white border border-green-300 rounded-xl px-3 py-2 focus:outline-none focus:border-line-green">
+                    <button type="button" onclick="saveSettings(); triggerReminderNotification('設定保存', 'Keepメモ自動配信の設定を保存しました。');" class="shrink-0 text-[11px] font-black text-white bg-line-green px-3 py-2 rounded-xl active:scale-95 transition-all">保存</button>
+                </div>
+            </section>
+
             <!-- Sound & Vibration Settings -->
             <div class="grid grid-cols-2 gap-3">
                 <label class="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-2xl px-3.5 py-3 cursor-pointer">
@@ -238,7 +256,7 @@
                 <div class="flex items-center justify-between mb-2">
                     <h2 class="text-xs font-black text-gray-700 flex items-center gap-1.5">
                         <i data-lucide="list-checks" class="w-4 h-4 text-fm-green"></i>
-                        登録済みリマインダー（自動保存）
+                        登録済みリマインダー（通知後48hで自動削除）
                     </h2>
                     <span id="reminderCount" class="text-[11px] font-bold text-gray-500">0件</span>
                 </div>
@@ -316,9 +334,9 @@
                 <i data-lucide="message-circle" class="w-6 h-6"></i>
             </div>
             <div>
-                <h3 class="text-base font-black text-gray-900">LINEでお知らせしますか？</h3>
+                <h3 class="text-base font-black text-gray-900">Keepメモ / LINEへ送信しますか？</h3>
                 <p id="lineModalDesc" class="text-xs text-gray-500 mt-1.5 leading-relaxed">
-                    登録した出勤・退勤リマインダーの内容をLINEのトークに送信します。
+                    登録した出勤・退勤リマインダーの内容をKeepメモやLINEのトークに送信します。
                 </p>
             </div>
             <div class="space-y-2.5 pt-1">
@@ -364,6 +382,10 @@
         const LIFF_ID = '2013327223-wmEWhqfa';
         let isLiffReady = false;
         let isInLineClient = false;
+        let lineUserId = null;
+
+        // 通知済みリマインダー自動削除までの時間 (48時間 = 48 * 60 * 60 * 1000 ミリ秒)
+        const AUTO_DELETE_MS = 48 * 60 * 60 * 1000;
 
         // Storage keys
         const STORAGE_KEY_REMINDERS = 'kot_reminders_v1';
@@ -378,26 +400,26 @@
         let activeTimeTarget = 'in'; // 'in' or 'out'
         let minutesBeforeIn = 3;
         let minutesBeforeOut = 3;
+        let autoKeepEnabled = true;
+        let webhookUrl = '';
         let reminders = [];
         let lastRegisteredPair = null;
-        let idCounter = 0; // 安全な一意ID生成用カウンタ
-        let notifTimerId = null; // 通知バナー非表示タイマー管理用
+        let idCounter = 0;
+        let notifTimerId = null;
         const weekDays = ['日', '月', '火', '水', '木', '金', '土'];
         let audioCtx = null;
 
-        // 安全にLucideアイコンを描画するヘルパー（CDN読み込み失敗時のクラッシュ防止）
+        // 安全にLucideアイコンを描画するヘルパー
         function safeCreateIcons() {
             if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
                 lucide.createIcons();
             }
         }
 
-        // 日付文字列の簡易バリデーション (YYYY-MM-DD)
         function isValidDateStr(str) {
             return typeof str === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(str);
         }
 
-        // 時刻文字列の簡易バリデーション (HH:MM)
         function isValidTimeStr(str) {
             return typeof str === 'string' && /^\d{2}:\d{2}$/.test(str);
         }
@@ -443,12 +465,13 @@
                 if (liff.isLoggedIn()) {
                     try {
                         const profile = await liff.getProfile();
+                        lineUserId = profile.userId;
                         titleEl.textContent = `${profile.displayName} さん`;
-                        descEl.textContent = 'LINEトークへの打刻前お知らせ送信が利用できます。';
+                        descEl.textContent = 'LINE Keepメモ・トークへの打刻前お知らせ送信が利用できます。';
                     } catch (e) {
                         console.warn('Failed to get LINE profile:', e);
                         titleEl.textContent = 'LINEでお知らせ連携済';
-                        descEl.textContent = '登録したリマインダーをLINEに送信できます。';
+                        descEl.textContent = '登録したリマインダーをKeepメモ・LINEに送信できます。';
                     }
                 } else {
                     titleEl.textContent = 'LINEでお知らせ連携';
@@ -465,7 +488,6 @@
             }
         }
 
-        // Format Date object to YYYY-MM-DD
         function formatDateInput(date) {
             const y = date.getFullYear();
             const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -473,7 +495,6 @@
             return `${y}-${m}-${d}`;
         }
 
-        // Save reminders to localStorage
         function saveReminders() {
             try {
                 localStorage.setItem(STORAGE_KEY_REMINDERS, JSON.stringify(reminders));
@@ -482,7 +503,6 @@
             }
         }
 
-        // Load reminders from localStorage
         function loadReminders() {
             try {
                 const raw = localStorage.getItem(STORAGE_KEY_REMINDERS);
@@ -498,9 +518,29 @@
             }
         }
 
-        // Save user settings to localStorage
+        // 通知済みから48時間経過したリマインダーを自動削除する関数
+        function cleanupExpiredReminders(nowMs = Date.now()) {
+            const beforeLen = reminders.length;
+            reminders = reminders.filter(r => {
+                if (!r.triggered) return true;
+                // 既存の通知済みデータで triggeredAt が無い場合は通知予定時刻を基準にする
+                const baseTime = (typeof r.triggeredAt === 'number') ? r.triggeredAt : r.notifyTimestamp;
+                return (nowMs - baseTime) < AUTO_DELETE_MS;
+            });
+            if (reminders.length !== beforeLen) {
+                saveReminders();
+                return true;
+            }
+            return false;
+        }
+
         function saveSettings() {
             try {
+                const autoKeepEl = document.getElementById('autoKeepEnabled');
+                const webhookEl = document.getElementById('webhookUrlInput');
+                if (autoKeepEl) autoKeepEnabled = autoKeepEl.checked;
+                if (webhookEl) webhookUrl = webhookEl.value.trim();
+
                 const settings = {
                     dateInStr,
                     dateOutStr,
@@ -508,6 +548,8 @@
                     timeOutStr,
                     minutesBeforeIn,
                     minutesBeforeOut,
+                    autoKeepEnabled,
+                    webhookUrl,
                     soundEnabled: document.getElementById('soundEnabled').checked,
                     vibrateEnabled: document.getElementById('vibrateEnabled').checked
                 };
@@ -517,7 +559,6 @@
             }
         }
 
-        // Load user settings from localStorage
         function loadSettings() {
             try {
                 const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
@@ -547,6 +588,14 @@
                 document.getElementById('minutesInputIn').value = minutesBeforeIn;
                 document.getElementById('minutesInputOut').value = minutesBeforeOut;
 
+                if (typeof s.autoKeepEnabled === 'boolean') {
+                    autoKeepEnabled = s.autoKeepEnabled;
+                    document.getElementById('autoKeepEnabled').checked = autoKeepEnabled;
+                }
+                if (typeof s.webhookUrl === 'string') {
+                    webhookUrl = s.webhookUrl;
+                    document.getElementById('webhookUrlInput').value = webhookUrl;
+                }
                 if (typeof s.soundEnabled === 'boolean') {
                     document.getElementById('soundEnabled').checked = s.soundEnabled;
                 }
@@ -558,7 +607,6 @@
             }
         }
 
-        // Update displayed date labels
         function formatDisplayDate(dateStr) {
             if (!isValidDateStr(dateStr)) return '--月--日 (-)';
             const [y, m, d] = dateStr.split('-').map(Number);
@@ -576,7 +624,6 @@
             }
         }
 
-        // Initialize Web Audio Context on user gesture
         function initAudio() {
             try {
                 if (!audioCtx) {
@@ -593,7 +640,6 @@
             }
         }
 
-        // Play pleasant notification chime using Web Audio API
         function playNotificationSound() {
             const soundCheckbox = document.getElementById('soundEnabled');
             if (!soundCheckbox || !soundCheckbox.checked) return;
@@ -625,7 +671,6 @@
             }
         }
 
-        // Trigger vibration on supported devices
         function triggerVibration() {
             const vibrateCheckbox = document.getElementById('vibrateEnabled');
             if (!vibrateCheckbox || !vibrateCheckbox.checked) return;
@@ -700,7 +745,7 @@
             closeTimeModal();
         }
 
-        // Exit Modal handlers (LIFF closeWindow 対応)
+        // Exit Modal handlers
         function openExitModal() {
             document.getElementById('exitModal').classList.remove('hidden');
         }
@@ -727,7 +772,6 @@
             document.getElementById('exitedOverlay').classList.add('hidden');
         }
 
-        // Adjust minutes before notification (target: 'in' or 'out')
         function adjustMinutes(target, delta) {
             if (target === 'in') {
                 minutesBeforeIn = Math.max(1, Math.min(120, minutesBeforeIn + delta));
@@ -752,9 +796,78 @@
             saveSettings();
         }
 
+        // ============================================================
+        // アプリ終了中も自動配信するためのバックエンド(Webhook)予約送信
+        // ============================================================
+        async function scheduleKeepMemoWebhook(entry) {
+            if (!autoKeepEnabled || !webhookUrl) return false;
+            const icon = entry.type === 'in' ? '🟢' : '🔵';
+            const message = `【KING OF TIME 打刻前通知】\n${icon} ${entry.label}: ${entry.dateStr} ${entry.timeStr}（${entry.minutesBefore}分前）\n打刻を忘れないようご注意ください！`;
+
+            try {
+                await fetch(webhookUrl, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action: 'schedule_keep_memo',
+                        id: entry.id,
+                        type: entry.type,
+                        label: entry.label,
+                        dateStr: entry.dateStr,
+                        timeStr: entry.timeStr,
+                        minutesBefore: entry.minutesBefore,
+                        notifyTimestamp: entry.notifyTimestamp,
+                        userId: lineUserId,
+                        message: message
+                    })
+                });
+                return true;
+            } catch (e) {
+                console.warn('Webhook scheduling failed:', e);
+                return false;
+            }
+        }
+
+        // 通知時刻到達時に自動でKeepメモへ配信する処理
+        async function autoDeliverToKeepMemo(entry) {
+            if (!autoKeepEnabled) return;
+            const icon = entry.type === 'in' ? '🟢' : '🔵';
+            const msg = `【KING OF TIME 打刻前通知】\n${icon} ${entry.label}: ${entry.dateStr} ${entry.timeStr}（あと${entry.minutesBefore}分）\n打刻を忘れないようご注意ください！`;
+
+            // 1. Webhook URLが設定されている場合は即座にバックエンドへ配信リクエスト
+            if (webhookUrl) {
+                try {
+                    await fetch(webhookUrl, {
+                        method: 'POST',
+                        mode: 'no-cors',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            action: 'deliver_keep_memo_now',
+                            id: entry.id,
+                            userId: lineUserId,
+                            message: msg
+                        })
+                    });
+                } catch (e) {
+                    console.warn('Webhook delivery failed:', e);
+                }
+            }
+
+            // 2. LINEアプリ内で開いている場合はそのままトーク(Keepメモ等)へ送信
+            if (isLiffReady && isInLineClient) {
+                try {
+                    await liff.sendMessages([{ type: 'text', text: msg }]);
+                } catch (e) {
+                    console.warn('Auto liff.sendMessages failed:', e);
+                }
+            }
+        }
+
         // Register both Clock-In and Clock-Out reminders as a set
-        function registerReminderSet() {
+        async function registerReminderSet() {
             initAudio();
+            saveSettings();
 
             const createEntry = (type, dStr, timeStr, minsBefore) => {
                 const [y, m, d] = dStr.split('-').map(Number);
@@ -770,15 +883,25 @@
                     timeStr: timeStr,
                     minutesBefore: minsBefore,
                     notifyTimestamp: notifyTime.getTime(),
-                    triggered: false
+                    triggered: false,
+                    triggeredAt: null,
+                    webhookScheduled: false
                 };
             };
+
+            const entryOut = createEntry('out', dateOutStr, timeOutStr, minutesBeforeOut);
+            const entryIn = createEntry('in', dateInStr, timeInStr, minutesBeforeIn);
+
+            if (autoKeepEnabled && webhookUrl) {
+                entryIn.webhookScheduled = await scheduleKeepMemoWebhook(entryIn);
+                entryOut.webhookScheduled = await scheduleKeepMemoWebhook(entryOut);
+            }
 
             const [, inM, inD] = dateInStr.split('-').map(Number);
             const [, outM, outD] = dateOutStr.split('-').map(Number);
 
-            reminders.unshift(createEntry('out', dateOutStr, timeOutStr, minutesBeforeOut));
-            reminders.unshift(createEntry('in', dateInStr, timeInStr, minutesBeforeIn));
+            reminders.unshift(entryOut);
+            reminders.unshift(entryIn);
             lastRegisteredPair = {
                 dateInStr: dateInStr,
                 dateOutStr: dateOutStr,
@@ -789,9 +912,13 @@
             };
             saveReminders();
             renderReminders();
+
+            const webhookNote = (entryIn.webhookScheduled || entryOut.webhookScheduled)
+                ? '（Keepメモ自動配信を予約済）'
+                : '';
             triggerReminderNotification(
                 'リマインダー登録完了',
-                `出勤(${inM}/${inD} ${timeInStr}・${minutesBeforeIn}分前) / 退勤(${outM}/${outD} ${timeOutStr}・${minutesBeforeOut}分前)を保存しました。`
+                `出勤(${inM}/${inD} ${timeInStr}・${minutesBeforeIn}分前) / 退勤(${outM}/${outD} ${timeOutStr}・${minutesBeforeOut}分前)を保存しました。${webhookNote}`
             );
             openLineModal();
         }
@@ -802,7 +929,7 @@
             const [, inM, inD] = lastRegisteredPair.dateInStr.split('-').map(Number);
             const [, outM, outD] = lastRegisteredPair.dateOutStr.split('-').map(Number);
             document.getElementById('lineModalDesc').textContent =
-                `出勤(${inM}月${inD}日 ${lastRegisteredPair.timeInStr}・${lastRegisteredPair.minutesBeforeIn}分前)・退勤(${outM}月${outD}日 ${lastRegisteredPair.timeOutStr}・${lastRegisteredPair.minutesBeforeOut}分前)をLINEでお知らせしますか？`;
+                `出勤(${inM}月${inD}日 ${lastRegisteredPair.timeInStr}・${lastRegisteredPair.minutesBeforeIn}分前)・退勤(${outM}月${outD}日 ${lastRegisteredPair.timeOutStr}・${lastRegisteredPair.minutesBeforeOut}分前)をKeepメモ / LINEでお知らせしますか？`;
             document.getElementById('lineModal').classList.remove('hidden');
             safeCreateIcons();
         }
@@ -810,7 +937,6 @@
             document.getElementById('lineModal').classList.add('hidden');
         }
 
-        // Build LINE notification message text
         function buildLineMessage(target) {
             if (!lastRegisteredPair) return '';
             const [, inM, inD] = lastRegisteredPair.dateInStr.split('-').map(Number);
@@ -828,9 +954,7 @@
             return `【KING OF TIME 打刻前通知】\n${inLine}\n${outLine}\n打刻を忘れないようご注意ください！`;
         }
 
-        // Send message via LINE (LIFF sendMessages or shareTargetPicker / URL scheme fallback)
         async function sendLineText(text) {
-            // LINEアプリ内でLIFFが初期化されている場合
             if (isLiffReady && isInLineClient) {
                 try {
                     await liff.sendMessages([{ type: 'text', text: text }]);
@@ -842,7 +966,6 @@
                 }
             }
 
-            // shareTargetPickerはログイン済みかつAPI対応時のみ安全に実行
             if (isLiffReady && liff.isLoggedIn() && liff.isApiAvailable && liff.isApiAvailable('shareTargetPicker')) {
                 try {
                     await liff.shareTargetPicker([{ type: 'text', text: text }]);
@@ -853,7 +976,6 @@
                 }
             }
 
-            // 外部ブラウザや上記API非対応時はLINEのメッセージ共有画面を開く
             const lineUrl = `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
             if (isLiffReady && isInLineClient) {
                 liff.openWindow({ url: lineUrl, external: false });
@@ -869,7 +991,6 @@
             sendLineText(msg);
         }
 
-        // Send a specific reminder item to LINE
         function sendSingleReminderToLine(id) {
             const r = reminders.find(item => String(item.id) === String(id));
             if (!r) return;
@@ -878,14 +999,12 @@
             sendLineText(msg);
         }
 
-        // Delete a reminder item
         function deleteReminder(id) {
             reminders = reminders.filter(r => String(r.id) !== String(id));
             saveReminders();
             renderReminders();
         }
 
-        // Render reminder list
         function renderReminders() {
             const list = document.getElementById('reminderList');
             document.getElementById('reminderCount').textContent = `${reminders.length}件`;
@@ -895,15 +1014,25 @@
                 return;
             }
 
+            const nowMs = Date.now();
             list.innerHTML = reminders.map(r => {
                 const isIn = r.type === 'in';
                 const badgeClass = isIn ? 'bg-fm-green text-white' : 'bg-fm-blue text-white';
                 const borderClass = isIn ? 'border-fm-green/30' : 'border-fm-blue/30';
                 const nDt = new Date(r.notifyTimestamp);
                 const nTime = `${String(nDt.getHours()).padStart(2, '0')}:${String(nDt.getMinutes()).padStart(2, '0')}`;
-                const statusBadge = r.triggered
-                    ? `<span class="text-[10px] font-bold text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">通知済</span>`
-                    : `<span class="text-[10px] font-bold text-fm-green bg-green-50 px-2 py-0.5 rounded-full">待機中</span>`;
+
+                let statusBadge = `<span class="text-[10px] font-bold text-fm-green bg-green-50 px-2 py-0.5 rounded-full">待機中</span>`;
+                if (r.triggered) {
+                    const baseTime = (typeof r.triggeredAt === 'number') ? r.triggeredAt : r.notifyTimestamp;
+                    const remainHours = Math.max(0, Math.ceil((AUTO_DELETE_MS - (nowMs - baseTime)) / 3600000));
+                    statusBadge = `<span class="text-[10px] font-bold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">通知済(残${remainHours}h)</span>`;
+                }
+
+                const keepBadge = r.webhookScheduled
+                    ? `<span class="text-[9px] font-bold text-line-green bg-green-50 border border-green-200 px-1.5 py-0.5 rounded">Keep自動予約</span>`
+                    : '';
+
                 const safeId = String(r.id).replace(/'/g, '');
 
                 return `
@@ -911,15 +1040,16 @@
                         <div class="flex items-center gap-3 min-w-0">
                             <span class="text-xs font-black px-2.5 py-1 rounded-xl ${badgeClass} shrink-0">${r.label}</span>
                             <div class="min-w-0">
-                                <div class="flex items-center gap-2">
+                                <div class="flex items-center flex-wrap gap-1.5">
                                     <span class="text-sm font-black text-gray-900">${r.dateStr} ${r.timeStr}</span>
                                     ${statusBadge}
+                                    ${keepBadge}
                                 </div>
                                 <p class="text-[11px] font-bold text-gray-500">通知時刻: ${nTime}（${r.minutesBefore}分前）</p>
                             </div>
                         </div>
                         <div class="flex items-center shrink-0">
-                            <button type="button" onclick="sendSingleReminderToLine('${safeId}')" title="LINEでお知らせ" class="p-2 text-line-green hover:bg-green-50 rounded-lg active:scale-90 transition-all">
+                            <button type="button" onclick="sendSingleReminderToLine('${safeId}')" title="Keepメモ/LINEへ送信" class="p-2 text-line-green hover:bg-green-50 rounded-lg active:scale-90 transition-all">
                                 <i data-lucide="send" class="w-4 h-4"></i>
                             </button>
                             <button type="button" onclick="deleteReminder('${safeId}')" title="削除" class="p-2 text-gray-400 hover:text-red-500 rounded-lg active:scale-90 transition-all">
@@ -933,7 +1063,6 @@
             safeCreateIcons();
         }
 
-        // Simulate Reminder notification banner
         function testNotification() {
             initAudio();
             triggerReminderNotification('【出勤】打刻前通知（テスト）', `あと${minutesBeforeIn}分でKING OF TIMEの出勤打刻時刻です！`);
@@ -950,7 +1079,7 @@
             }
 
             banner.classList.remove('hidden', 'reminder-notification');
-            void banner.offsetWidth; // trigger reflow
+            void banner.offsetWidth;
             banner.classList.add('reminder-notification');
 
             playNotificationSound();
@@ -962,7 +1091,7 @@
             }, 6000);
         }
 
-        // Live clock & reminder scheduler check every second
+        // Live clock, reminder scheduler & 48h auto-cleanup every second
         function tick() {
             const now = new Date();
             const hh = String(now.getHours()).padStart(2, '0');
@@ -972,14 +1101,22 @@
 
             const nowMs = now.getTime();
             let updated = false;
+
+            // 通知済みから48時間経過したものを自動削除
+            if (cleanupExpiredReminders(nowMs)) {
+                updated = true;
+            }
+
             reminders.forEach(r => {
                 if (!r.triggered && nowMs >= r.notifyTimestamp) {
                     r.triggered = true;
+                    r.triggeredAt = nowMs;
                     updated = true;
                     triggerReminderNotification(
                         `【${r.label}】打刻前通知`,
                         `あと${r.minutesBefore}分でKING OF TIMEの${r.label}打刻時刻（${r.timeStr}）です！`
                     );
+                    autoDeliverToKeepMemo(r);
                 }
             });
             if (updated) {
@@ -996,6 +1133,7 @@
             loadSettings();
             updateDateDisplay();
             loadReminders();
+            cleanupExpiredReminders();
             renderReminders();
             safeCreateIcons();
             initLiff();
